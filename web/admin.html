@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ULand - 全服领地 2D 平面地图与审计</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg2, #0f131a); color: var(--fg, #edf2f7); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
+  .wrap { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .card { min-width: 0; background: var(--bg2, #171d27); border: 1px solid var(--line, #2d3748); border-radius: var(--radius, 10px); padding: 14px 16px; box-shadow: var(--shadow, 0 6px 20px rgba(0,0,0,.25)); }
+  .kpi-val { font-size: 22px; font-weight: 700; color: var(--accent2, #4fd1c5); }
+  .kpi-lbl { font-size: 12px; color: var(--fg2, #a0aec0); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .split { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 14px; }
+  @media (max-width: 980px) { .split { grid-template-columns: 1fr; } }
+  input, select { background: var(--bg3, #202836); color: var(--fg, #edf2f7); border: 1px solid var(--line, #2d3748); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  button { background: var(--accent2, var(--accent, #2d7ff9)); color: #ffffff; border: 1px solid transparent; border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  button:hover { background: var(--accent, #38b2ac); color: #ffffff; }
+  button.sec { background: var(--bg3, #202836); color: var(--fg, #edf2f7); border: 1px solid var(--line, #2d3748); }
+  button.sec:hover { border-color: var(--accent, #38b2ac); color: var(--accent, #38b2ac); background: var(--bg3, #202836); }
+  button.danger { background: var(--err, #f56565); color: #ffffff; border-color: transparent; }
+  button.danger:hover { opacity: .9; }
+  .canvas-box { background: var(--bg, #090d12); border: 1px solid var(--line, #2d3748); border-radius: 8px; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 480px; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  .sub { font-size: 12px; color: var(--fg2, #a0aec0); }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; background: var(--bg3, #202836); border: 1px solid var(--line, #2d3748); color: var(--fg2, #a0aec0); }
+  .toast { padding: 8px 12px; border-radius: 8px; font-size: 13px; display: none; }
+  .toast.ok { display: block; background: var(--ok-soft, rgba(72,187,120,.14)); border: 1px solid var(--ok, #48bb78); color: var(--ok, #48bb78); }
+  .toast.err { display: block; background: rgba(245,101,101,.15); border: 1px solid var(--err, #f56565); color: var(--err, #f56565); }
+  pre { max-width: 100%; background: var(--bg3, #202836); border: 1px solid var(--line, #2d3748); border-radius: 8px; padding: 10px; max-height: 220px; overflow: auto; font-size: 12px; color: var(--fg2, #a0aec0); margin: 0; }
+  .warn-note { padding: 8px 12px; border-radius: 8px; font-size: 12px; background: var(--bg3, #202836); border: 1px dashed var(--line, #2d3748); color: var(--fg2, #a0aec0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="toast" class="toast"></div>
+
+  <div class="kpi-strip">
+    <div class="card"><div class="kpi-val" id="sTotal">-</div><div class="kpi-lbl">全服领地总数</div></div>
+    <div class="card"><div class="kpi-val" id="sMain">-</div><div class="kpi-lbl">主领地</div></div>
+    <div class="card"><div class="kpi-val" id="sSub">-</div><div class="kpi-lbl">子领地</div></div>
+    <div class="card"><div class="kpi-val" id="sRented">-</div><div class="kpi-lbl">在租子领地</div></div>
+    <div class="card"><div class="kpi-val" id="sSale">-</div><div class="kpi-lbl">出售中</div></div>
+    <div class="card"><div class="kpi-val" id="sFrozen">-</div><div class="kpi-lbl">欠费冻结</div></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;">
+      <div class="row">
+        <select id="dimFilter">
+          <option value="0">主世界 (0)</option>
+          <option value="1">下界 (1)</option>
+          <option value="2">末地 (2)</option>
+        </select>
+        <input id="kwFilter" placeholder="搜索领地名 / ID / 领主 / 租客" style="min-width:210px;" />
+        <button id="btnLoadMap">检索地图</button>
+        <button class="sec" id="btnFitCore">核心区居中</button>
+        <button class="sec" id="btnFitAll">全图总览</button>
+        <button class="sec" id="btnZoomIn">放大 +</button>
+        <button class="sec" id="btnZoomOut">缩小 -</button>
+      </div>
+      <div class="row">
+        <button class="sec" id="btnBilling">立即巡检维护税与租约</button>
+        <button class="sec" id="btnReload">重载 ULand 配置</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="split">
+    <div class="card">
+      <div class="canvas-box" id="adminCanvasBox"><canvas id="adminCanvas" width="840" height="480"></canvas></div>
+      <div class="row" style="justify-content:space-between;margin-top:8px;">
+        <div class="sub" id="cursorCoord">指针坐标: -</div>
+        <div class="sub">绿色=主领地 | 紫虚线=子领地 | 蓝色=在租 | 红色=欠费冻结 | 金色=系统领地</div>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <h3 style="margin:0 0 6px 0;font-size:15px;">选中领地详情</h3>
+        <div id="selectedDetail" class="sub">点击地图上的任意领地色块查看详细信息。</div>
+      </div>
+      <hr style="border:none;border-top:1px solid var(--line);margin:0;" />
+      <div>
+        <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+          <h3 style="margin:0;font-size:15px;">今日审计与经济 CSV 日志</h3>
+          <button class="sec" id="btnRefreshLogs">刷新日志</button>
+        </div>
+        <div class="sub" style="margin-bottom:4px;">经济流水 (economy.csv):</div>
+        <pre id="ecoLog">加载中...</pre>
+        <div class="sub" style="margin:8px 0 4px 0;">管理审计 (audit.csv):</div>
+        <pre id="auditLog">加载中...</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+      <div>
+        <h3 style="margin:0;font-size:15px;">全量备份管理（仅创建与查看）</h3>
+        <div class="sub">备份涵盖全服领地、玩家偏好与离线通知</div>
+        <div class="sub" id="backupMetaInfo" style="margin-top:4px;">备份状态加载中...</div>
+      </div>
+      <div class="row">
+        <button id="btnCreateBackup">立即全量备份</button>
+        <button class="sec" id="btnRefreshBackups">刷新备份列表</button>
+      </div>
+    </div>
+    <div class="row" style="margin-bottom:8px;">
+      <span class="sub">历史备份 (backups/)：</span>
+      <select id="selBackup" style="flex:1;min-width:260px;"></select>
+    </div>
+    <div class="warn-note">出于数据安全考虑，网页端已禁用备份覆写恢复与导入；如需恢复或迁移数据，请在服务端控制台或游戏内使用 OP 执行 <code>/land restore &lt;备份文件名&gt;</code> 或 <code>/land import</code>。</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var state = { lands: [], selected: null, camX: 0, camZ: 0, scale: 1.5, viewW: 840, viewH: 480, dragging: false, lastX: 0, lastY: 0, moved: false };
+  var canvas = document.getElementById("adminCanvas");
+  var canvasBox = document.getElementById("adminCanvasBox");
+  var ctx = canvas.getContext("2d");
+
+  function esc(s) {
+    return String(s === undefined || s === null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function showToast(msg, ok) {
+    var el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = "toast " + (ok ? "ok" : "err");
+    setTimeout(function () { el.className = "toast"; }, 4500);
+  }
+
+  function syncCanvasSize() {
+    var rect = canvas.getBoundingClientRect();
+    var w = Math.max(320, Math.round(rect.width || 640));
+    var h = Math.max(320, Math.round(rect.height || 480));
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var targetW = Math.round(w * dpr);
+    var targetH = Math.round(h * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    state.viewW = w;
+    state.viewH = h;
+  }
+
+  function worldToScreen(wx, wz) {
+    return { x: (wx - state.camX) * state.scale + state.viewW / 2, y: (wz - state.camZ) * state.scale + state.viewH / 2 };
+  }
+
+  function screenToWorld(sx, sy) {
+    return { x: (sx - state.viewW / 2) / state.scale + state.camX, z: (sy - state.viewH / 2) / state.scale + state.camZ };
+  }
+
+  function clampScale(s) {
+    return Math.max(0.002, Math.min(32, s));
+  }
+
+  function fitAll() {
+    syncCanvasSize();
+    if (!state.lands.length) { state.camX = 0; state.camZ = 0; state.scale = 1.5; return; }
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    state.lands.forEach(function (l) {
+      if (l.bounds.minX < minX) minX = l.bounds.minX;
+      if (l.bounds.maxX + 1 > maxX) maxX = l.bounds.maxX + 1;
+      if (l.bounds.minZ < minZ) minZ = l.bounds.minZ;
+      if (l.bounds.maxZ + 1 > maxZ) maxZ = l.bounds.maxZ + 1;
+    });
+    state.camX = (minX + maxX) / 2;
+    state.camZ = (minZ + maxZ) / 2;
+    var spanX = Math.max(32, maxX - minX);
+    var spanZ = Math.max(32, maxZ - minZ);
+    state.scale = clampScale(Math.min(16, Math.min(state.viewW / spanX, state.viewH / spanZ) * 0.85));
+  }
+
+  function fitCore() {
+    syncCanvasSize();
+    if (!state.lands.length) { state.camX = 0; state.camZ = 0; state.scale = 1.5; return; }
+    if (state.lands.length <= 5) { fitAll(); return; }
+    var mains = state.lands.filter(function (l) { return !l.parentId; });
+    var sample = mains.length >= 3 ? mains : state.lands;
+    var cxs = [], czs = [], sizes = [];
+    for (var i = 0; i < sample.length; i++) {
+      var b = sample[i].bounds;
+      cxs.push((b.minX + b.maxX + 1) / 2);
+      czs.push((b.minZ + b.maxZ + 1) / 2);
+      sizes.push(Math.max(b.maxX - b.minX + 1, b.maxZ - b.minZ + 1));
+    }
+    cxs.sort(function (a, b) { return a - b; });
+    czs.sort(function (a, b) { return a - b; });
+    sizes.sort(function (a, b) { return a - b; });
+    var i15 = Math.floor((cxs.length - 1) * 0.15);
+    var i50 = Math.floor((cxs.length - 1) * 0.50);
+    var i85 = Math.ceil((cxs.length - 1) * 0.85);
+    var medSize = sizes[Math.floor(sizes.length / 2)] || 64;
+    var spanX = Math.min(2400, Math.max(160, (cxs[i85] - cxs[i15]) + medSize));
+    var spanZ = Math.min(2400, Math.max(160, (czs[i85] - czs[i15]) + medSize));
+    state.camX = cxs[i50];
+    state.camZ = czs[i50];
+    state.scale = Math.max(0.18, Math.min(8, Math.min(state.viewW / spanX, state.viewH / spanZ) * 0.82));
+  }
+
+  function pickGridStep() {
+    var steps = [8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 10000, 25000, 50000];
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i] * state.scale >= 70) return steps[i];
+    }
+    return steps[steps.length - 1];
+  }
+
+  function drawScaleBar(w, h, step, bgColor, fgColor, lineColor) {
+    var pxLen = Math.max(36, Math.min(220, Math.round(step * state.scale)));
+    var label = "比例尺: " + step + " 格 (" + (state.scale >= 1 ? (state.scale.toFixed(1) + " px/格") : ("1:" + Math.round(1 / state.scale))) + ")";
+    ctx.save();
+    ctx.font = "11px sans-serif";
+    var textW = ctx.measureText(label).width;
+    var boxW = Math.max(pxLen + 20, textW + 20);
+    var boxH = 34;
+    var bx = w - boxW - 12;
+    var by = h - boxH - 12;
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, by, boxW, boxH);
+
+    ctx.fillStyle = fgColor;
+    ctx.fillText(label, bx + 10, by + 15);
+    var lx = bx + 10, ly = by + 25;
+    ctx.strokeStyle = fgColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly - 3);
+    ctx.lineTo(lx, ly);
+    ctx.lineTo(lx + pxLen, ly);
+    ctx.lineTo(lx + pxLen, ly - 3);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw() {
+    syncCanvasSize();
+    var w = state.viewW, h = state.viewH;
+    var cs = getComputedStyle(document.documentElement);
+    var bgColor = (cs.getPropertyValue("--bg") || "").trim() || "#090d12";
+    var lineColor = (cs.getPropertyValue("--line") || "").trim() || "rgba(255,255,255,0.08)";
+    var fgColor = (cs.getPropertyValue("--fg") || "").trim() || "#edf2f7";
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, w, h);
+
+    var step = pickGridStep();
+    var tl = screenToWorld(0, 0), br = screenToWorld(w, h);
+    ctx.save();
+    ctx.strokeStyle = lineColor;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 1;
+    for (var gx = Math.floor(tl.x / step) * step; gx <= br.x; gx += step) {
+      var sx = worldToScreen(gx, 0).x;
+      ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, h); ctx.stroke();
+    }
+    for (var gz = Math.floor(tl.z / step) * step; gz <= br.z; gz += step) {
+      var sy = worldToScreen(0, gz).y;
+      ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(w, sy); ctx.stroke();
+    }
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1.4;
+    if (tl.x <= 0 && br.x >= 0) {
+      var ox = worldToScreen(0, 0).x;
+      ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
+    }
+    if (tl.z <= 0 && br.z >= 0) {
+      var oz = worldToScreen(0, 0).y;
+      ctx.beginPath(); ctx.moveTo(0, oz); ctx.lineTo(w, oz); ctx.stroke();
+    }
+    ctx.restore();
+
+    var ordered = state.lands.slice().sort(function (a, b) { return (a.parentId ? 1 : 0) - (b.parentId ? 1 : 0); });
+    for (var i = 0; i < ordered.length; i++) {
+      var l = ordered[i];
+      var p1 = worldToScreen(l.bounds.minX, l.bounds.minZ);
+      var p2 = worldToScreen(l.bounds.maxX + 1, l.bounds.maxZ + 1);
+      var rw = Math.max(4, p2.x - p1.x), rh = Math.max(4, p2.y - p1.y);
+
+      var fill = "rgba(72,187,120,0.22)", stroke = "#48bb78", dash = [];
+      if (l.isSystem) { fill = "rgba(236,201,75,0.25)"; stroke = "#ecc94b"; }
+      if (l.parentId) { fill = "rgba(183,148,244,0.28)"; stroke = "#b794f4"; dash = [4, 3]; }
+      if (l.tenantName) { fill = "rgba(66,153,225,0.34)"; stroke = "#4299e1"; dash = [4, 3]; }
+      if (l.frozen) { fill = "rgba(245,101,101,0.32)"; stroke = "#f56565"; }
+
+      ctx.save();
+      ctx.fillStyle = fill;
+      ctx.fillRect(p1.x, p1.y, rw, rh);
+      ctx.setLineDash(dash);
+      ctx.strokeStyle = (state.selected && state.selected.id === l.id) ? fgColor : stroke;
+      ctx.lineWidth = (state.selected && state.selected.id === l.id) ? 2.5 : 1.3;
+      ctx.strokeRect(p1.x, p1.y, rw, rh);
+      ctx.restore();
+
+      if (rw > 30 && rh > 16) {
+        ctx.fillStyle = fgColor;
+        ctx.font = "11px sans-serif";
+        ctx.fillText(l.name, p1.x + 4, p1.y + 13, rw - 6);
+      }
+    }
+
+    drawScaleBar(w, h, step, bgColor, fgColor, lineColor);
+  }
+
+  function renderDetail() {
+    var box = document.getElementById("selectedDetail");
+    var l = state.selected;
+    if (!l) { box.innerHTML = '<div class="sub">点击地图上的任意领地查看详情。</div>'; return; }
+    var html = '<div><strong>' + esc(l.name) + '</strong> <span class="badge">' + esc(l.id) + '</span> <span class="badge">' + esc(l.dimName) + ' · ' + esc(l.mode.toUpperCase()) + '</span></div>' +
+      '<div class="sub" style="margin-top:6px;">领主: ' + esc(l.ownerName) + (l.ownerXuid ? (' (' + esc(l.ownerXuid) + ')') : '') + '</div>' +
+      '<div class="sub">范围: (' + l.bounds.minX + ',' + l.bounds.minY + ',' + l.bounds.minZ + ') ~ (' + l.bounds.maxX + ',' + l.bounds.maxY + ',' + l.bounds.maxZ + ')</div>' +
+      '<div class="sub">子领地数: ' + l.subCount + ' | 管理员: ' + l.adminCount + ' | 成员: ' + l.memberCount + ' | 维护税/期: ' + l.upkeepAmount + '</div>' +
+      '<div class="sub">市场状态: ' + esc(l.marketStatus) + (l.tenantName ? (' | 当前租客: ' + esc(l.tenantName)) : '') + (l.frozen ? ' | [欠费冻结]' : '') + '</div>';
+    if (l.tenantName) {
+      html += '<div style="margin-top:8px;"><button class="danger" id="btnForceTerm">强制终止租约并清退租客</button></div>';
+    }
+    box.innerHTML = html;
+    var btnTerm = document.getElementById("btnForceTerm");
+    if (btnTerm) btnTerm.onclick = function () {
+      window.WEBHUB.action("admin_terminateLease", { landId: l.id }).then(function (r) {
+        if (r && r.error) return showToast(r.error, false);
+        showToast((r && r.message) || "租约已终止", true);
+        loadMap(false);
+      }).catch(function (e) { showToast(e.message || String(e), false); });
+    };
+  }
+
+  function loadMap(shouldFit) {
+    if (!window.WEBHUB || !window.WEBHUB.call) return;
+    window.WEBHUB.call("admin/map", {
+      method: "GET",
+      query: { dimid: document.getElementById("dimFilter").value, keyword: document.getElementById("kwFilter").value.trim() }
+    }).then(function (res) {
+      if (res && res.error) throw new Error(res.error);
+      state.lands = res.lands || [];
+      document.getElementById("sTotal").textContent = String(res.stats.total);
+      document.getElementById("sMain").textContent = String(res.stats.mainCount);
+      document.getElementById("sSub").textContent = String(res.stats.subCount);
+      document.getElementById("sRented").textContent = String(res.stats.rentedCount);
+      document.getElementById("sSale").textContent = String(res.stats.saleCount);
+      document.getElementById("sFrozen").textContent = String(res.stats.frozenCount);
+      if (shouldFit) fitCore();
+      draw();
+    }).catch(function (e) { showToast(e.message || String(e), false); });
+  }
+
+  function loadLogs() {
+    if (!window.WEBHUB || !window.WEBHUB.call) return;
+    window.WEBHUB.call("admin/logs", { method: "GET", query: { limit: 35 } }).then(function (res) {
+      if (res && res.error) throw new Error(res.error);
+      document.getElementById("ecoLog").textContent = (res.economyLines && res.economyLines.length) ? res.economyLines.join("\n") : "（今日暂无经济流水）";
+      document.getElementById("auditLog").textContent = (res.auditLines && res.auditLines.length) ? res.auditLines.join("\n") : "（今日暂无管理审计记录）";
+    }).catch(function (e) { showToast(e.message || String(e), false); });
+  }
+
+  var backupPolling = false;
+  function loadBackups() {
+    if (!window.WEBHUB || !window.WEBHUB.call) return;
+    window.WEBHUB.call("admin/backups", { method: "GET", query: {} }).then(function (res) {
+      if (res && res.error) throw new Error(res.error);
+      var sb = document.getElementById("selBackup");
+      var bList = res.backups || [];
+      sb.innerHTML = bList.length ? bList.map(function (b) {
+        return '<option value="' + esc(b.fileName) + '">' + esc(b.fileName) + ' (' + Math.max(1, Math.round(b.sizeBytes / 1024)) + ' KB)</option>';
+      }).join("") : '<option value="">（暂无备份文件）</option>';
+
+      var cfg = res.backupConfig || {};
+      var ts = res.taskStatus || {};
+      var metaEl = document.getElementById("backupMetaInfo");
+      metaEl.textContent = "自动备份: " + (cfg.enabled ? ("已开启 (每 " + cfg.autoIntervalHours + " 小时 / 保留 " + cfg.maxKeepCount + " 份)") : "已关闭") +
+        " | 数据变更: " + (res.dirty ? "有未备份变更" : "已最新") +
+        " | 后台状态: " + (ts.text || "就绪");
+
+      if (ts.running) {
+        backupPolling = true;
+        setTimeout(loadBackups, 400);
+      } else if (backupPolling) {
+        backupPolling = false;
+        showToast(ts.text || "后台备份完成", ts.ok !== false);
+        loadLogs();
+      }
+    }).catch(function (e) { showToast(e.message || String(e), false); });
+  }
+
+  canvas.addEventListener("mousedown", function (e) { state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY; state.moved = false; });
+  window.addEventListener("mouseup", function () { state.dragging = false; });
+  canvas.addEventListener("mousemove", function (e) {
+    var rect = canvas.getBoundingClientRect();
+    var sx = e.clientX - rect.left;
+    var sy = e.clientY - rect.top;
+    var w = screenToWorld(sx, sy);
+    document.getElementById("cursorCoord").textContent = "指针坐标: X=" + Math.floor(w.x) + ", Z=" + Math.floor(w.z);
+    if (state.dragging) {
+      var dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) state.moved = true;
+      state.camX -= dx / state.scale;
+      state.camZ -= dy / state.scale;
+      state.lastX = e.clientX; state.lastY = e.clientY;
+      draw();
+    }
+  });
+  canvas.addEventListener("click", function (e) {
+    if (state.moved) return;
+    var rect = canvas.getBoundingClientRect();
+    var w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    var wx = Math.floor(w.x), wz = Math.floor(w.z);
+    var hits = state.lands.filter(function (l) {
+      return wx >= l.bounds.minX && wx <= l.bounds.maxX && wz >= l.bounds.minZ && wz <= l.bounds.maxZ;
+    }).sort(function (a, b) { return (b.parentId ? 1 : 0) - (a.parentId ? 1 : 0); });
+    if (hits.length) { state.selected = hits[0]; renderDetail(); draw(); }
+  });
+  canvas.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    var rect = canvas.getBoundingClientRect();
+    var sx = e.clientX - rect.left;
+    var sy = e.clientY - rect.top;
+    var before = screenToWorld(sx, sy);
+    state.scale = clampScale(state.scale * (e.deltaY < 0 ? 1.2 : 0.83));
+    var after = screenToWorld(sx, sy);
+    state.camX += before.x - after.x;
+    state.camZ += before.z - after.z;
+    draw();
+  }, { passive: false });
+
+  window.addEventListener("resize", draw);
+  if (typeof ResizeObserver !== "undefined" && canvasBox) {
+    new ResizeObserver(draw).observe(canvasBox);
+  }
+
+  document.getElementById("btnLoadMap").onclick = function () { loadMap(true); };
+  document.getElementById("dimFilter").onchange = function () { loadMap(true); };
+  document.getElementById("btnFitCore").onclick = function () { fitCore(); draw(); };
+  document.getElementById("btnFitAll").onclick = function () { fitAll(); draw(); };
+  document.getElementById("btnZoomIn").onclick = function () { state.scale = clampScale(state.scale * 1.45); draw(); };
+  document.getElementById("btnZoomOut").onclick = function () { state.scale = clampScale(state.scale / 1.45); draw(); };
+  document.getElementById("btnRefreshLogs").onclick = loadLogs;
+  document.getElementById("btnBilling").onclick = function () {
+    window.WEBHUB.action("admin_runBilling", {}).then(function (r) {
+      showToast((r && r.message) || "巡检完成", true);
+      loadMap(false);
+      loadLogs();
+    }).catch(function (e) { showToast(e.message || String(e), false); });
+  };
+  document.getElementById("btnReload").onclick = function () {
+    window.WEBHUB.action("admin_reloadConfig", {}).then(function (r) {
+      showToast((r && r.message) || "配置已重载", true);
+    }).catch(function (e) { showToast(e.message || String(e), false); });
+  };
+  document.getElementById("btnRefreshBackups").onclick = loadBackups;
+  document.getElementById("btnCreateBackup").onclick = function () {
+    window.WEBHUB.action("admin_createBackup", {}).then(function (r) {
+      if (r && r.error) return showToast(r.error, false);
+      showToast((r && r.message) || "备份任务已触发", true);
+      loadBackups();
+      loadLogs();
+    }).catch(function (e) { showToast(e.message || String(e), false); });
+  };
+
+  loadMap(true);
+  loadLogs();
+  loadBackups();
+})();
+</script>
+</body>
+</html>

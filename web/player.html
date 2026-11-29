@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ULand - 我的领地与局部地图</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg2, #0f131a); color: var(--fg, #edf2f7); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
+  .wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .grid-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .card { min-width: 0; background: var(--bg2, #171d27); border: 1px solid var(--line, #2d3748); border-radius: var(--radius, 10px); padding: 14px 16px; box-shadow: var(--shadow, 0 6px 20px rgba(0,0,0,.25)); }
+  .kpi-val { font-size: 24px; font-weight: 700; color: var(--accent2, #4fd1c5); }
+  .kpi-lbl { font-size: 12px; color: var(--fg2, #a0aec0); margin-top: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .main-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 960px) { .main-grid { grid-template-columns: 1fr; } }
+  h2, h3 { margin: 0 0 10px 0; font-size: 16px; }
+  .sub { font-size: 12px; color: var(--fg2, #a0aec0); }
+  input, select, textarea { background: var(--bg3, #202836); color: var(--fg, #edf2f7); border: 1px solid var(--line, #2d3748); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  button { background: var(--accent2, var(--accent, #2d7ff9)); color: #ffffff; border: 1px solid transparent; border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  button:hover { background: var(--accent, #38b2ac); color: #ffffff; }
+  button.sec { background: var(--bg3, #202836); color: var(--fg, #edf2f7); border: 1px solid var(--line, #2d3748); }
+  button.sec:hover { border-color: var(--accent, #38b2ac); color: var(--accent, #38b2ac); background: var(--bg3, #202836); }
+  button.warn { background: var(--warn, #d29922); color: #ffffff; border-color: transparent; }
+  button.danger { background: var(--err, #f56565); color: #ffffff; border-color: transparent; }
+  button.tab-btn.active { background: var(--accent2, var(--accent, #2d7ff9)); color: #ffffff; border-color: var(--accent2, var(--accent, #2d7ff9)); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .canvas-box { position: relative; background: var(--bg, #0a0e14); border: 1px solid var(--line, #2d3748); border-radius: 8px; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 420px; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--fg2, #a0aec0); margin-top: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+  .land-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
+  .land-item { padding: 10px 12px; border: 1px solid var(--line, #2d3748); border-radius: 8px; background: var(--bg3, #202836); cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .land-item.active { border-color: var(--accent, #38b2ac); background: var(--accent-soft, rgba(56,178,172,.14)); }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; background: var(--bg, #0f131a); border: 1px solid var(--line, #2d3748); color: var(--fg2, #a0aec0); }
+  .badge.ok { border-color: var(--ok, #48bb78); color: var(--ok, #48bb78); background: var(--ok-soft, rgba(72,187,120,.14)); }
+  .badge.warn { border-color: var(--warn, #ed8936); color: var(--warn, #ed8936); }
+  .badge.err { border-color: var(--err, #f56565); color: var(--err, #f56565); }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .field label { font-size: 12px; color: var(--fg2, #a0aec0); }
+  .toast { padding: 8px 12px; border-radius: 8px; font-size: 13px; display: none; }
+  .toast.ok { display: block; background: var(--ok-soft, rgba(72,187,120,.14)); border: 1px solid var(--ok, #48bb78); color: var(--ok, #48bb78); }
+  .toast.err { display: block; background: rgba(245,101,101,.15); border: 1px solid var(--err, #f56565); color: var(--err, #f56565); }
+  .notice-item { font-size: 12px; padding: 6px 10px; border-left: 3px solid var(--accent, #38b2ac); background: var(--bg3, #202836); border-radius: 4px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="toast" class="toast"></div>
+
+  <div class="grid-kpi">
+    <div class="card"><div class="kpi-val" id="kOwned">-</div><div class="kpi-lbl">我的领地 / 主领地上限</div></div>
+    <div class="card"><div class="kpi-val" id="kRented">-</div><div class="kpi-lbl">在租子领地</div></div>
+    <div class="card"><div class="kpi-val" id="kTrusted">-</div><div class="kpi-lbl">被信任的领地</div></div>
+    <div class="card"><div class="kpi-val" id="kRadius">-</div><div class="kpi-lbl">邻域地图隐私半径(格)</div></div>
+  </div>
+
+  <div class="main-grid">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+        <div>
+          <h3>局部领地 2D 平面地图</h3>
+          <div class="sub">展示自己领地、内部子领地嵌套及受隐私保护的有限邻域</div>
+        </div>
+        <div class="row">
+          <select id="focusSelect"></select>
+          <button class="sec" id="btnFit">居中重置</button>
+          <button class="sec" id="btnZoomIn">+</button>
+          <button class="sec" id="btnZoomOut">-</button>
+          <button class="sec" id="btnRefresh">刷新</button>
+        </div>
+      </div>
+      <div class="canvas-box" id="mapCanvasBox">
+        <canvas id="mapCanvas" width="760" height="420"></canvas>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:8px;">
+        <div id="coordText" class="sub">指针坐标: -</div>
+        <div class="sub">滚轮缩放 / 拖拽平移 / 点击区块选中</div>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38b2ac;"></i>我的主领地</span>
+        <span><i class="dot" style="background:#b794f4;"></i>内部子领地</span>
+        <span><i class="dot" style="background:#4299e1;"></i>在租子领地</span>
+        <span><i class="dot" style="background:#ed8936;"></i>在售/招租/公开</span>
+        <span><i class="dot" style="background:#718096;"></i>已占用区域（隐私保护）</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>领地清单与通知</h3>
+      <div class="row" style="margin-bottom:8px;">
+        <button class="sec tab-btn active" data-tab="owned">名下领地</button>
+        <button class="sec tab-btn" data-tab="rented">我的租约</button>
+        <button class="sec tab-btn" data-tab="trusted">被信任</button>
+        <button class="sec tab-btn" data-tab="notices">待收通知</button>
+      </div>
+      <div id="listContainer" class="land-list"></div>
+      <hr style="border:none;border-top:1px solid var(--line);margin:12px 0;" />
+      <div id="detailPanel"><div class="sub">请在左侧地图或上方列表选择一块领地查看详情与操作。</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var state = { overview: null, localMap: null, activeTab: "owned", selectedId: "", camX: 0, camZ: 0, scale: 3, viewW: 760, viewH: 420, dragging: false, lastX: 0, lastY: 0, moved: false };
+  var canvas = document.getElementById("mapCanvas");
+  var canvasBox = document.getElementById("mapCanvasBox");
+  var ctx = canvas.getContext("2d");
+
+  function showToast(msg, ok) {
+    var el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = "toast " + (ok ? "ok" : "err");
+    setTimeout(function () { el.className = "toast"; }, 4000);
+  }
+
+  function callRpc(path, query) {
+    if (!window.WEBHUB || !window.WEBHUB.call) return Promise.reject(new Error("WebHub 环境未就绪"));
+    return window.WEBHUB.call(path, { method: "GET", query: query || {} });
+  }
+
+  function callAction(actionId, body) {
+    if (!window.WEBHUB || !window.WEBHUB.action) return Promise.reject(new Error("WebHub 环境未就绪"));
+    return window.WEBHUB.action(actionId, body || {}).then(function (r) {
+      if (r && r.error) throw new Error(r.error);
+      showToast((r && r.message) || "操作成功", true);
+      return loadAll(state.selectedId);
+    }).catch(function (e) {
+      showToast(e.message || String(e), false);
+    });
+  }
+
+  function syncCanvasSize() {
+    var rect = canvas.getBoundingClientRect();
+    var w = Math.max(320, Math.round(rect.width || 640));
+    var h = Math.max(320, Math.round(rect.height || 420));
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var targetW = Math.round(w * dpr);
+    var targetH = Math.round(h * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    state.viewW = w;
+    state.viewH = h;
+  }
+
+  function clampScale(s) {
+    return Math.max(0.1, Math.min(28, s));
+  }
+
+  function fitCamera() {
+    syncCanvasSize();
+    var lm = state.localMap;
+    if (!lm || !lm.lands || lm.lands.length === 0) { state.camX = 0; state.camZ = 0; state.scale = 2; return; }
+    var target = lm.focusLand || lm.lands[0];
+    var b = target.bounds;
+    var cx = (b.minX + b.maxX + 1) / 2;
+    var cz = (b.minZ + b.maxZ + 1) / 2;
+    var pad = lm.nearbyRadius > 0 ? Math.min(80, lm.nearbyRadius) : 16;
+    var spanX = Math.max(24, (b.maxX - b.minX + 1) + pad * 2);
+    var spanZ = Math.max(24, (b.maxZ - b.minZ + 1) + pad * 2);
+    state.camX = cx;
+    state.camZ = cz;
+    state.scale = clampScale(Math.min(20, Math.min(state.viewW / spanX, state.viewH / spanZ) * 0.88));
+  }
+
+  function worldToScreen(wx, wz) {
+    return {
+      x: (wx - state.camX) * state.scale + state.viewW / 2,
+      y: (wz - state.camZ) * state.scale + state.viewH / 2
+    };
+  }
+
+  function screenToWorld(sx, sy) {
+    return {
+      x: (sx - state.viewW / 2) / state.scale + state.camX,
+      z: (sy - state.viewH / 2) / state.scale + state.camZ
+    };
+  }
+
+  function pickGridStep() {
+    var steps = [8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i] * state.scale >= 70) return steps[i];
+    }
+    return steps[steps.length - 1];
+  }
+
+  function drawScaleBar(w, h, step, bgColor, fgColor, lineColor) {
+    var pxLen = Math.max(36, Math.min(200, Math.round(step * state.scale)));
+    var label = "比例尺: " + step + " 格 (" + (state.scale >= 1 ? (state.scale.toFixed(1) + " px/格") : ("1:" + Math.round(1 / state.scale))) + ")";
+    ctx.save();
+    ctx.font = "11px sans-serif";
+    var textW = ctx.measureText(label).width;
+    var boxW = Math.max(pxLen + 20, textW + 20);
+    var boxH = 34;
+    var bx = w - boxW - 10;
+    var by = h - boxH - 10;
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, by, boxW, boxH);
+    ctx.fillStyle = fgColor;
+    ctx.fillText(label, bx + 10, by + 15);
+    var lx = bx + 10, ly = by + 25;
+    ctx.strokeStyle = fgColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly - 3);
+    ctx.lineTo(lx, ly);
+    ctx.lineTo(lx + pxLen, ly);
+    ctx.lineTo(lx + pxLen, ly - 3);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function getColor(land) {
+    if (land.private) return { fill: "rgba(113,128,150,0.34)", stroke: "#718096", dash: [5, 4] };
+    if (land.relation === "own_sub" || land.relation === "own_sub_rented") return { fill: "rgba(183,148,244,0.28)", stroke: "#b794f4", dash: [4, 3] };
+    if (land.relation === "rented") return { fill: "rgba(66,153,225,0.32)", stroke: "#4299e1", dash: [4, 3] };
+    if (land.relation === "own") return { fill: "rgba(56,178,172,0.22)", stroke: "#38b2ac", dash: [] };
+    if (land.relation === "landlord_parent") return { fill: "rgba(160,174,192,0.10)", stroke: "#a0aec0", dash: [6, 4] };
+    if (land.relation === "trusted") return { fill: "rgba(72,187,120,0.20)", stroke: "#48bb78", dash: [] };
+    if (land.relation === "market_sale" || land.relation === "market_rent" || land.relation === "public") return { fill: "rgba(237,137,54,0.22)", stroke: "#ed8936", dash: [] };
+    return { fill: "rgba(160,174,192,0.16)", stroke: "#a0aec0", dash: [] };
+  }
+
+  function drawMap() {
+    syncCanvasSize();
+    var w = state.viewW, h = state.viewH;
+    var cs = getComputedStyle(document.documentElement);
+    var bgColor = (cs.getPropertyValue("--bg") || "").trim() || "#0a0e14";
+    var lineColor = (cs.getPropertyValue("--line") || "").trim() || "rgba(255,255,255,0.08)";
+    var fgColor = (cs.getPropertyValue("--fg") || "").trim() || "#edf2f7";
+    var fg2Color = (cs.getPropertyValue("--fg2") || "").trim() || "#a0aec0";
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, w, h);
+
+    var step = pickGridStep();
+    var tl = screenToWorld(0, 0), br = screenToWorld(w, h);
+    ctx.save();
+    ctx.strokeStyle = lineColor;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 1;
+    var gx0 = Math.floor(tl.x / step) * step;
+    for (var gx = gx0; gx <= br.x; gx += step) {
+      var sx = worldToScreen(gx, 0).x;
+      ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, h); ctx.stroke();
+    }
+    var gz0 = Math.floor(tl.z / step) * step;
+    for (var gz = gz0; gz <= br.z; gz += step) {
+      var sy = worldToScreen(0, gz).y;
+      ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(w, sy); ctx.stroke();
+    }
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1.4;
+    if (tl.x <= 0 && br.x >= 0) {
+      var ox = worldToScreen(0, 0).x;
+      ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
+    }
+    if (tl.z <= 0 && br.z >= 0) {
+      var oz = worldToScreen(0, 0).y;
+      ctx.beginPath(); ctx.moveTo(0, oz); ctx.lineTo(w, oz); ctx.stroke();
+    }
+    ctx.restore();
+
+    var lm = state.localMap;
+    if (!lm || !lm.lands || lm.lands.length === 0) {
+      ctx.fillStyle = fg2Color;
+      ctx.font = "14px sans-serif";
+      ctx.fillText("名下暂无领地，或在游戏内 /land 圈地后刷新查看", 24, 42);
+      drawScaleBar(w, h, step, bgColor, fgColor, lineColor);
+      return;
+    }
+
+    var ordered = lm.lands.slice().sort(function (a, b) {
+      return (a.parentId ? 1 : 0) - (b.parentId ? 1 : 0);
+    });
+
+    for (var i = 0; i < ordered.length; i++) {
+      var l = ordered[i];
+      var p1 = worldToScreen(l.bounds.minX, l.bounds.minZ);
+      var p2 = worldToScreen(l.bounds.maxX + 1, l.bounds.maxZ + 1);
+      var rw = Math.max(4, p2.x - p1.x);
+      var rh = Math.max(4, p2.y - p1.y);
+      var c = getColor(l);
+      ctx.save();
+      ctx.fillStyle = c.fill;
+      ctx.fillRect(p1.x, p1.y, rw, rh);
+      ctx.setLineDash(c.dash);
+      ctx.strokeStyle = (l.id === state.selectedId) ? fgColor : c.stroke;
+      ctx.lineWidth = (l.id === state.selectedId) ? 2.5 : 1.5;
+      ctx.strokeRect(p1.x, p1.y, rw, rh);
+      ctx.restore();
+
+      if (rw > 34 && rh > 18) {
+        ctx.fillStyle = l.private ? fg2Color : fgColor;
+        ctx.font = "12px sans-serif";
+        var label = l.private ? "已占用区域" : l.name;
+        ctx.fillText(label, p1.x + 5, p1.y + 15, rw - 8);
+      }
+    }
+
+    drawScaleBar(w, h, step, bgColor, fgColor, lineColor);
+  }
+
+  function findLandById(id) {
+    var ov = state.overview;
+    if (ov) {
+      var all = ov.ownedLands.concat(ov.rentedLands, ov.trustedLands);
+      for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    }
+    var lm = state.localMap;
+    if (lm && lm.lands) {
+      for (var j = 0; j < lm.lands.length; j++) if (lm.lands[j].id === id) return lm.lands[j];
+    }
+    return null;
+  }
+
+  function renderList() {
+    var el = document.getElementById("listContainer");
+    var ov = state.overview;
+    if (!ov) { el.innerHTML = ""; return; }
+    if (state.activeTab === "notices") {
+      if (!ov.notices || ov.notices.length === 0) { el.innerHTML = '<div class="sub">暂无离线/系统通知</div>'; return; }
+      el.innerHTML = ov.notices.map(function (n) {
+        return '<div class="notice-item"><strong>' + esc(n.title) + '</strong><div>' + esc(n.body) + '</div><div class="sub">' + new Date(n.ts || n.time || Date.now()).toLocaleString() + '</div></div>';
+      }).join("");
+      return;
+    }
+    var list = state.activeTab === "owned" ? ov.ownedLands : (state.activeTab === "rented" ? ov.rentedLands : ov.trustedLands);
+    if (!list || list.length === 0) { el.innerHTML = '<div class="sub">该分类下暂无领地</div>'; return; }
+    el.innerHTML = "";
+    list.forEach(function (l) {
+      var div = document.createElement("div");
+      div.className = "land-item" + (l.id === state.selectedId ? " active" : "");
+      var tag = l.frozen ? '<span class="badge err">冻结</span>' : (l.parentId ? '<span class="badge">子领地</span>' : '<span class="badge ok">' + l.mode.toUpperCase() + '</span>');
+      div.innerHTML = '<div><strong>' + esc(l.name) + '</strong><div class="sub">' + esc(l.dimName) + ' (' + l.bounds.minX + ',' + l.bounds.minZ + ')</div></div><div>' + tag + '</div>';
+      div.onclick = function () { selectLand(l.id, true); };
+      el.appendChild(div);
+    });
+  }
+
+  function renderDetail() {
+    var panel = document.getElementById("detailPanel");
+    var l = findLandById(state.selectedId);
+    if (!l) { panel.innerHTML = '<div class="sub">请在左侧地图或列表选择一块领地。</div>'; return; }
+    if (l.private) {
+      panel.innerHTML = '<h4>已占用区域（隐私保护）</h4><div class="sub">该区域为其他玩家的未公开私有领地，仅在局部邻域地图上显示大致范围，不公开领主与内部细节。</div>';
+      return;
+    }
+    var ov = state.overview || { presets: [], settings: { allowRemoteActions: true } };
+    var allowEdit = ov.settings.allowRemoteActions && (l.relation === "own" || l.relation === "rented" || l.relation === "trusted" || l.ownerXuid === ov.xuid || l.tenantXuid === ov.xuid);
+    var isOwnerOrLandlord = l.ownerXuid === ov.xuid || (l.relation === "own_sub_rented");
+    var isTenant = l.tenantXuid && l.tenantXuid === ov.xuid;
+
+    var html = '<div class="row" style="justify-content:space-between;margin-bottom:8px;">' +
+      '<div><strong>' + esc(l.name) + '</strong> <span class="badge">' + esc(l.id) + '</span></div>' +
+      '<span class="badge">' + esc(l.dimName) + ' ' + esc(l.mode.toUpperCase()) + '</span></div>' +
+      '<div class="sub" style="margin-bottom:10px;">领主: ' + esc(l.ownerName) +
+      ' | 范围: (' + l.bounds.minX + ',' + l.bounds.minZ + ')~(' + l.bounds.maxX + ',' + l.bounds.maxZ + ')' +
+      (l.tenantName ? (' | 租客: ' + esc(l.tenantName)) : '') + '</div>';
+
+    if (allowEdit && l.relation !== "landlord_parent" && l.relation !== "public" && l.relation !== "market_sale" && l.relation !== "market_rent") {
+      html += '<div class="field"><label>领地名称</label><input id="edName" value="' + esc(l.name) + '" /></div>' +
+        '<div class="field"><label>进入提示</label><input id="edEnter" value="' + esc(l.enterMsg || "") + '" /></div>' +
+        '<div class="field"><label>离开提示</label><input id="edLeave" value="' + esc(l.leaveMsg || "") + '" /></div>' +
+        '<div class="row" style="margin-bottom:10px;"><label><input type="checkbox" id="edPublic"' + (l.isPublic ? ' checked' : '') + ' /> 允许公开传送参观</label>' +
+        '<button id="btnSaveBasic">保存基础信息</button></div>';
+
+      html += '<div class="row" style="margin-bottom:10px;"><select id="selPreset">' +
+        ov.presets.map(function (p) { return '<option value="' + esc(p.key) + '">' + esc(p.label) + '</option>'; }).join("") +
+        '</select><button class="sec" id="btnApplyPreset">套用访客模板</button></div>';
+
+      html += '<div class="row" style="margin-bottom:8px;"><input id="inMember" placeholder="玩家名或 XUID" /><button class="sec" id="btnAddMember">添加成员</button></div>';
+      if (l.members && l.members.length) {
+        html += '<div class="row" style="margin-bottom:10px;">' + l.members.map(function (m) {
+          return '<span class="badge">' + esc(m.name) + ' <a href="#" data-rm="' + esc(m.xuid) + '" style="color:var(--err);text-decoration:none;margin-left:4px;">×</a></span>';
+        }).join("") + '</div>';
+      }
+    }
+
+    if (ov.settings.allowRemoteActions && l.tenantName) {
+      html += '<div class="row" style="margin-top:8px;">';
+      if (isTenant) {
+        html += '<button class="sec" id="btnToggleAuto">' + (l.autoRenew ? '关闭自动续租' : '开启自动续租') + '</button>' +
+          '<button id="btnRenew1">立即续租 1 期</button>';
+      }
+      if (isOwnerOrLandlord) {
+        var reclaim = (!l.allowRenew && !l.relistOnExpire);
+        html += '<button class="warn" id="btnReclaim">' + (reclaim ? '恢复允许续租' : '设为到期收回') + '</button>';
+      }
+      html += '</div>';
+    }
+    if (ov.settings.allowRemoteActions && (l.marketStatus === "for_sale" || l.marketStatus === "for_rent") && isOwnerOrLandlord) {
+      html += '<div class="row" style="margin-top:8px;"><button class="warn" id="btnUnlist">下架当前挂牌 (' + l.marketPrice + ')</button></div>';
+    }
+
+    panel.innerHTML = html;
+
+    var btnSave = document.getElementById("btnSaveBasic");
+    if (btnSave) btnSave.onclick = function () {
+      callAction("land_updateBasic", {
+        landId: l.id,
+        name: document.getElementById("edName").value,
+        enterMsg: document.getElementById("edEnter").value,
+        leaveMsg: document.getElementById("edLeave").value,
+        isPublic: document.getElementById("edPublic").checked
+      });
+    };
+    var btnPreset = document.getElementById("btnApplyPreset");
+    if (btnPreset) btnPreset.onclick = function () {
+      callAction("land_applyPreset", { landId: l.id, presetKey: document.getElementById("selPreset").value });
+    };
+    var btnAdd = document.getElementById("btnAddMember");
+    if (btnAdd) btnAdd.onclick = function () {
+      callAction("land_addMember", { landId: l.id, target: document.getElementById("inMember").value });
+    };
+    var rmLinks = panel.querySelectorAll("a[data-rm]");
+    for (var i = 0; i < rmLinks.length; i++) {
+      rmLinks[i].onclick = function (ev) {
+        ev.preventDefault();
+        callAction("land_removeMember", { landId: l.id, targetXuid: this.getAttribute("data-rm") });
+      };
+    }
+    var btnAuto = document.getElementById("btnToggleAuto");
+    if (btnAuto) btnAuto.onclick = function () { callAction("land_toggleAutoRenew", { landId: l.id }); };
+    var btnRenew = document.getElementById("btnRenew1");
+    if (btnRenew) btnRenew.onclick = function () { callAction("land_renewRent", { landId: l.id, cycles: 1 }); };
+    var btnReclaim = document.getElementById("btnReclaim");
+    if (btnReclaim) btnReclaim.onclick = function () { callAction("land_toggleReclaim", { landId: l.id }); };
+    var btnUnlist = document.getElementById("btnUnlist");
+    if (btnUnlist) btnUnlist.onclick = function () { callAction("land_unlist", { landId: l.id }); };
+  }
+
+  function selectLand(id, reloadFocus) {
+    state.selectedId = id;
+    renderList();
+    renderDetail();
+    if (reloadFocus) {
+      callRpc("player/localMap", { focusLandId: id }).then(function (lm) {
+        state.localMap = lm;
+        fitCamera();
+        drawMap();
+      }).catch(function () { drawMap(); });
+    } else {
+      drawMap();
+    }
+  }
+
+  function loadAll(focusId) {
+    return callRpc("player/overview", {}).then(function (ov) {
+      state.overview = ov;
+      document.getElementById("kOwned").textContent = ov.ownedLands.length + " / " + ov.settings.maxLands;
+      document.getElementById("kRented").textContent = String(ov.rentedLands.length);
+      document.getElementById("kTrusted").textContent = String(ov.trustedLands.length);
+      document.getElementById("kRadius").textContent = String(ov.settings.playerMapNearbyRadius);
+      var targetFocus = focusId || (ov.ownedLands[0] && ov.ownedLands[0].id) || (ov.rentedLands[0] && ov.rentedLands[0].id) || (ov.trustedLands[0] && ov.trustedLands[0].id) || "";
+      if (!state.selectedId && targetFocus) state.selectedId = targetFocus;
+      return callRpc("player/localMap", targetFocus ? { focusLandId: targetFocus } : {});
+    }).then(function (lm) {
+      state.localMap = lm;
+      var sel = document.getElementById("focusSelect");
+      sel.innerHTML = (lm.selectorLands || []).map(function (s) {
+        return '<option value="' + esc(s.id) + '"' + (lm.focusLand && lm.focusLand.id === s.id ? ' selected' : '') + '>' + esc(s.name) + ' (' + esc(s.dimName) + ')</option>';
+      }).join("");
+      fitCamera();
+      drawMap();
+      renderList();
+      renderDetail();
+    }).catch(function (e) {
+      showToast(e.message || String(e), false);
+    });
+  }
+
+  function esc(s) {
+    return String(s === undefined || s === null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  canvas.addEventListener("mousedown", function (e) { state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY; state.moved = false; });
+  window.addEventListener("mouseup", function () { state.dragging = false; });
+  canvas.addEventListener("mousemove", function (e) {
+    var rect = canvas.getBoundingClientRect();
+    var w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    document.getElementById("coordText").textContent = "指针坐标: X=" + Math.floor(w.x) + ", Z=" + Math.floor(w.z);
+    if (state.dragging) {
+      var dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) state.moved = true;
+      state.camX -= dx / state.scale;
+      state.camZ -= dy / state.scale;
+      state.lastX = e.clientX; state.lastY = e.clientY;
+      drawMap();
+    }
+  });
+  canvas.addEventListener("click", function (e) {
+    if (state.moved || !state.localMap) return;
+    var rect = canvas.getBoundingClientRect();
+    var w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    var wx = Math.floor(w.x), wz = Math.floor(w.z);
+    var hits = state.localMap.lands.filter(function (l) {
+      return wx >= l.bounds.minX && wx <= l.bounds.maxX && wz >= l.bounds.minZ && wz <= l.bounds.maxZ;
+    }).sort(function (a, b) { return (b.parentId ? 1 : 0) - (a.parentId ? 1 : 0); });
+    if (hits.length > 0) selectLand(hits[0].id, false);
+  });
+  canvas.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    var rect = canvas.getBoundingClientRect();
+    var sx = e.clientX - rect.left;
+    var sy = e.clientY - rect.top;
+    var before = screenToWorld(sx, sy);
+    state.scale = clampScale(state.scale * (e.deltaY < 0 ? 1.18 : 0.85));
+    var after = screenToWorld(sx, sy);
+    state.camX += before.x - after.x;
+    state.camZ += before.z - after.z;
+    drawMap();
+  }, { passive: false });
+
+  window.addEventListener("resize", drawMap);
+  if (typeof ResizeObserver !== "undefined" && canvasBox) {
+    new ResizeObserver(drawMap).observe(canvasBox);
+  }
+
+  document.getElementById("focusSelect").onchange = function () { selectLand(this.value, true); };
+  document.getElementById("btnFit").onclick = function () { fitCamera(); drawMap(); };
+  document.getElementById("btnZoomIn").onclick = function () { state.scale = clampScale(state.scale * 1.45); drawMap(); };
+  document.getElementById("btnZoomOut").onclick = function () { state.scale = clampScale(state.scale / 1.45); drawMap(); };
+  document.getElementById("btnRefresh").onclick = function () { loadAll(state.selectedId); };
+  var tabs = document.querySelectorAll(".tab-btn");
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].onclick = function () {
+      for (var j = 0; j < tabs.length; j++) tabs[j].classList.remove("active");
+      this.classList.add("active");
+      state.activeTab = this.getAttribute("data-tab");
+      renderList();
+    };
+  }
+
+  loadAll("");
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ULand - 领地买卖与租赁市场</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg2, #0f131a); color: var(--fg, #edf2f7); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
+  .wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .card { min-width: 0; background: var(--bg2, #171d27); border: 1px solid var(--line, #2d3748); border-radius: var(--radius, 10px); padding: 14px 16px; box-shadow: var(--shadow, 0 6px 20px rgba(0,0,0,.25)); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  input, select { background: var(--bg3, #202836); color: var(--fg, #edf2f7); border: 1px solid var(--line, #2d3748); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  button { background: var(--accent2, var(--accent, #2d7ff9)); color: #ffffff; border: 1px solid transparent; border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  button:hover { background: var(--accent, #38b2ac); color: #ffffff; }
+  button.sec { background: var(--bg3, #202836); color: var(--fg, #edf2f7); border: 1px solid var(--line, #2d3748); }
+  button.sec:hover { border-color: var(--accent, #38b2ac); color: var(--accent, #38b2ac); background: var(--bg3, #202836); }
+  button.tab.active { background: var(--accent2, var(--accent, #2d7ff9)); color: #ffffff; border-color: var(--accent2, var(--accent, #2d7ff9)); }
+  .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+  .item { background: var(--bg3, #202836); border: 1px solid var(--line, #2d3748); border-radius: 9px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .price { font-size: 18px; font-weight: 700; color: var(--warn, #ed8936); }
+  .sub { font-size: 12px; color: var(--fg2, #a0aec0); }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; background: var(--bg, #0f131a); border: 1px solid var(--line, #2d3748); color: var(--fg2, #a0aec0); }
+  code { background: var(--bg, #0f131a); padding: 2px 6px; border-radius: 5px; font-size: 12px; color: var(--accent2, #4fd1c5); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="row" style="justify-content:space-between;">
+      <div>
+        <h2 style="margin:0 0 4px 0;font-size:18px;">领地交易、租赁与公开参观市场</h2>
+        <div class="sub">网页端浏览全服在售主领地、招租子领地与公开参观地，前往游戏内 <code>/land</code> 市场面板完成实地看房与成交</div>
+      </div>
+      <div class="row">
+        <button class="sec tab active" data-tab="forSale" id="tabSale">主领地买卖 (0)</button>
+        <button class="sec tab" data-tab="forRent" id="tabRent">子领地租赁 (0)</button>
+        <button class="sec tab" data-tab="publicLands" id="tabPub">公开参观 (0)</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px;">
+      <input id="kw" placeholder="搜索领地名 / ID / 领主" style="min-width:220px;" />
+      <select id="dim">
+        <option value="all">全部维度</option>
+        <option value="0">主世界</option>
+        <option value="1">下界</option>
+        <option value="2">末地</option>
+      </select>
+      <select id="sort">
+        <option value="default">默认排序</option>
+        <option value="price_asc">价格从低到高</option>
+        <option value="price_desc">价格从高到低</option>
+      </select>
+      <button id="btnQuery">筛选刷新</button>
+    </div>
+  </div>
+
+  <div id="grid" class="cards-grid"></div>
+</div>
+
+<script>
+(function () {
+  var state = { tab: "forSale", data: null };
+
+  function esc(s) {
+    return String(s === undefined || s === null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function render() {
+    var grid = document.getElementById("grid");
+    var d = state.data;
+    if (!d) { grid.innerHTML = '<div class="sub">加载中...</div>'; return; }
+    document.getElementById("tabSale").textContent = "主领地买卖 (" + d.forSale.length + ")";
+    document.getElementById("tabRent").textContent = "子领地租赁 (" + d.forRent.length + ")";
+    document.getElementById("tabPub").textContent = "公开参观 (" + d.publicLands.length + ")";
+
+    var list = d[state.tab] || [];
+    if (list.length === 0) {
+      grid.innerHTML = '<div class="card"><div class="sub">当前筛选条件下暂无领地数据</div></div>';
+      return;
+    }
+
+    grid.innerHTML = list.map(function (l) {
+      var size = (l.bounds.maxX - l.bounds.minX + 1) + "×" + (l.bounds.maxZ - l.bounds.minZ + 1);
+      var tpText = l.tp ? (Math.floor(l.tp.x) + ", " + Math.floor(l.tp.y) + ", " + Math.floor(l.tp.z)) : "-";
+      var priceLine = "";
+      if (state.tab === "forSale") priceLine = '<div class="price">' + l.marketPrice + ' ' + esc(l.marketUnit) + '</div>';
+      else if (state.tab === "forRent") priceLine = '<div class="price">' + l.marketPrice + ' ' + esc(l.marketUnit) + ' / ' + l.rentCycleHours + 'h</div>';
+      else priceLine = '<div class="sub">游戏内传送指令: <code>/land tp ' + esc(l.name) + '</code></div>';
+
+      var ownerLabel = state.tab === "forRent" ? ("房东: " + esc(l.landlordName || l.ownerName)) : ("领主: " + esc(l.ownerName));
+      return '<div class="item">' +
+        '<div class="row" style="justify-content:space-between;"><strong>' + esc(l.name) + '</strong><span class="badge">' + esc(l.dimName) + ' · ' + esc(l.mode.toUpperCase()) + '</span></div>' +
+        priceLine +
+        '<div class="sub">' + ownerLabel + ' | ID: ' + esc(l.id) + '</div>' +
+        '<div class="sub">水平尺寸: ' + size + ' 格 | 坐标: (' + l.bounds.minX + ',' + l.bounds.minZ + ')~(' + l.bounds.maxX + ',' + l.bounds.maxZ + ')</div>' +
+        '<div class="sub">传送点: (' + tpText + ')</div>' +
+      '</div>';
+    }).join("");
+  }
+
+  function load() {
+    if (!window.WEBHUB || !window.WEBHUB.call) return;
+    window.WEBHUB.call("market/list", {
+      method: "GET",
+      query: {
+        keyword: document.getElementById("kw").value.trim(),
+        dimid: document.getElementById("dim").value,
+        sort: document.getElementById("sort").value
+      }
+    }).then(function (res) {
+      state.data = res;
+      render();
+    });
+  }
+
+  var tabs = document.querySelectorAll(".tab");
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].onclick = function () {
+      for (var j = 0; j < tabs.length; j++) tabs[j].classList.remove("active");
+      this.classList.add("active");
+      state.tab = this.getAttribute("data-tab");
+      render();
+    };
+  }
+  document.getElementById("btnQuery").onclick = load;
+  load();
+})();
+</script>
+</body>
+</html>

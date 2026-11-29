@@ -1,0 +1,14 @@
+{
+    "entry": "ULand.js",
+    "name": "ULand",
+    "type": "lse-quickjs",
+    "version": "1.0.0",
+    "author": "wuw111",
+    "description": "ULand - 高性能 2D/3D 领地系统（子领地租赁、主领地交易、自动备份恢复与迁移导入、WebHub 网页集成）",
+    "extraInfo": {},
+    "dependencies": [
+        {
+            "name": "legacy-script-engine-quickjs"
+        }
+    ]
+}
